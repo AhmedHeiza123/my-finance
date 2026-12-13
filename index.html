@@ -41,7 +41,7 @@ nav button{text-align:center;font-size:12px;min-height:48px;border-radius:12px;c
 label{display:block;margin-top:12px;font-size:14px;color:var(--muted)}
 .f{display:block;width:100%;min-width:0;height:46px;margin-top:4px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:var(--ink);padding:8px 10px}textarea.f{height:140px}
 input[type=checkbox]{width:22px;height:22px;vertical-align:middle}
-#toast{position:fixed;left:16px;right:16px;bottom:calc(90px + env(safe-area-inset-bottom,0px));background:var(--ink);color:var(--bg);border-radius:12px;padding:12px;text-align:center;z-index:30}
+#toast{position:fixed;left:16px;right:16px;top:calc(12px + env(safe-area-inset-top,0px));background:var(--ink);color:var(--bg);border-radius:12px;padding:12px;text-align:center;z-index:30}
 </style>
 </head><body><div class="wrap">
 <header>
@@ -57,6 +57,7 @@ input[type=checkbox]{width:22px;height:22px;vertical-align:middle}
 const BASE=[],FIXED=[],FIXED_CONFIRMED='2026-12';
 let SALARY=0,SAVING=0,CATS=[],profile=null;
 function applyProfile(p){if(!p||!(p.salary>=0)||!(p.saving>=0)||!Array.isArray(p.cats)||!p.cats.every(c=>Array.isArray(c[2])))return;profile=p;SALARY=+p.salary;SAVING=+p.saving;CATS=p.cats.map(c=>[String(c[0]),esc(c[1]),c[2]]);if(validFixed(p.incomeItems))SALARY=total(p.incomeItems);if(validFixed(p.savingItems))SAVING=total(p.savingItems)}
+const num=v=>Number(String(v??'').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-1776).replace(/٫/g,'.').replace(/[,٬\s]/g,''));
 const total=a=>a.reduce((s,x)=>s+x.a,0);
 const KIND={income:['Income','income','Net salary'],saving:['Savings','saving','Monthly savings']};
 function items(k){const l=profile?.[k+'Items'];if(validFixed(l))return l;const v=k==='income'?SALARY:SAVING;return v>0?[{n:KIND[k][2],a:v}]:[]}
@@ -153,7 +154,7 @@ function sheet(){
  }else if(type==='it'){
   const[k,i]=r,x=i==='new'?null:items(k)[i];if(i!=='new'&&!x){stack.pop();return sheet()}
   t=(x?'Edit ':'Add ')+KIND[k][1]+' item';
-  h=`<form id="itform" data-k="${esc(k)}" data-i="${x?esc(i):''}" novalidate><label>Name<input class="f" name="n" maxlength="60" value="${esc(x?.n||'')}"></label><label>Monthly amount (QAR)<input class="f" type="number" inputmode="decimal" step="0.01" name="a" value="${esc(x?.a??'')}"></label><div class="btns"><button class="btn pri" type="submit">Save</button>${x?`<button class="btn danger" type="button" data-itdel="${esc(k+':'+i)}">Delete</button>`:''}</div></form>`;
+  h=`<form id="itform" data-k="${esc(k)}" data-i="${x?esc(i):''}" novalidate><label>Name<input class="f" name="n" maxlength="60" value="${esc(x?.n||'')}"></label><label>Monthly amount (QAR)<input class="f" type="text" inputmode="decimal" name="a" value="${esc(x?.a??'')}"></label><div class="btns"><button class="btn pri" type="submit">Save</button>${x?`<button class="btn danger" type="button" data-itdel="${esc(k+':'+i)}">Delete</button>`:''}</div></form>`;
  }
  else if(type==='balance'){
   t='Projected balance';const x=sum(inMonth());
@@ -165,11 +166,11 @@ function sheet(){
  }else if(type==='fx'){
   const x=arg==='new'?null:fixedList()[arg];if(arg!=='new'&&!x){stack.pop();return sheet()}
   t=x?'Edit fixed expense':'Add fixed expense';
-  h=`<form id="fxform" data-i="${x?esc(arg):''}" novalidate><label>Name<input class="f" name="n" maxlength="60" value="${esc(x?.n||'')}"></label><label>Monthly amount (QAR)<input class="f" type="number" inputmode="decimal" step="0.01" name="a" value="${esc(x?.a??'')}"></label><div class="btns"><button class="btn pri" type="submit">Save</button>${x?`<button class="btn danger" type="button" data-fxdel="${esc(arg)}">Delete</button>`:''}</div></form>`;
+  h=`<form id="fxform" data-i="${x?esc(arg):''}" novalidate><label>Name<input class="f" name="n" maxlength="60" value="${esc(x?.n||'')}"></label><label>Monthly amount (QAR)<input class="f" type="text" inputmode="decimal" name="a" value="${esc(x?.a??'')}"></label><div class="btns"><button class="btn pri" type="submit">Save</button>${x?`<button class="btn danger" type="button" data-fxdel="${esc(arg)}">Delete</button>`:''}</div></form>`;
  }else if(type==='add'||type==='edit'){
   const x=type==='edit'?all.find(y=>y.id===arg):null,g=x?x.group:arg,c=x?.currency||all.find(y=>y.group===g)?.currency||'EGP';t=x?'Edit item':'Add item';
   h=`<form id="form" data-id="${esc(x?.id||'')}" novalidate><label>Group<input class="f" name="group" list="groups" maxlength="80" value="${esc(g)}"></label><datalist id="groups">${[...new Set(all.map(y=>y.group))].map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
-  <label>Due date<input class="f" type="date" name="date" value="${esc(x?.date||'')}"></label><label>Amount<input class="f" type="number" inputmode="decimal" step="0.01" name="amount" value="${esc(x?.amount??'')}"></label>
+  <label>Due date<input class="f" type="date" name="date" value="${esc(x?.date||(month===today().slice(0,7)?today():month+'-01'))}"></label><label>Amount<input class="f" type="text" inputmode="decimal" name="amount" value="${esc(x?.amount??'')}"></label>
   <label>Currency<select class="f" name="currency"><option${c==='EGP'?' selected':''}>EGP</option><option${c==='QAR'?' selected':''}>QAR</option></select></label><label>Check / reference<input class="f" name="number" value="${esc(x?.number||'')}"></label>
   <label><input type="checkbox" name="paid"${x?.paid?' checked':''}> Paid</label><label>Payment date<input class="f" type="date" name="paymentDate" value="${esc(x?.paymentDate||'')}"></label><div class="btns"><button class="btn pri" type="submit">Save</button></div></form>`;
  }else if(type==='backup'){
@@ -224,22 +225,24 @@ document.addEventListener('change',e=>{
 document.addEventListener('submit',e=>{
  e.preventDefault();const f=new FormData(e.target);
  if(e.target.id==='itform'){
-  const n=String(f.get('n')).trim(),a=+f.get('a'),{k,i}=e.target.dataset;
+  const n=String(f.get('n')).trim(),a=num(f.get('a')),{k,i}=e.target.dataset;
   if(!n||!(a>0))return toast('Enter a name and amount.');
   const next=items(k).slice();if(i==='')next.push({n,a});else next[+i]={n,a};
   saveItems(k,next);stack.pop();refresh();return toast('Saved');
  }
  if(e.target.id==='fxform'){
-  const n=String(f.get('n')).trim(),a=+f.get('a'),i=e.target.dataset.i;
+  const n=String(f.get('n')).trim(),a=num(f.get('a')),i=e.target.dataset.i;
   if(!n||!(a>0))return toast('Enter a name and amount.');
   const next=fixedList().slice();if(i==='')next.push({n,a});else next[+i]={n,a};
   saveFixed(next);stack.pop();refresh();return toast('Saved');
  }
- const amount=+f.get('amount'),group=String(f.get('group')).trim(),date=f.get('date');
+ const amount=num(f.get('amount')),group=String(f.get('group')).trim(),date=f.get('date');
  if(!group||!date||!(amount>0))return toast('Enter a group, due date and amount.');
  const id=e.target.dataset.id||'user-'+Date.now(),paid=f.get('paid')==='on';
  save({id,group,date,amount,currency:f.get('currency'),number:String(f.get('number')).trim(),paid,paymentDate:paid?f.get('paymentDate'):''});
- stack.pop();refresh();toast('Saved');
+ month=date.slice(0,7);if(e.target.dataset.id)stack.pop();else{stack=[];tab='pay'}
+ refresh();if(!stack.length)document.querySelector(`#view [data-go="id:${id}"]`)?.scrollIntoView({block:'center'});
+ toast('Saved in '+MON[month.slice(5)-1]+' '+month.slice(0,4));
 });
 render();
 (async()=>{
