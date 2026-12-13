@@ -60,6 +60,14 @@ function applyProfile(p){if(!p||!(p.salary>=0)||!(p.saving>=0)||!Array.isArray(p
 const num=v=>Number(String(v??'').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-1776).replace(/٫/g,'.').replace(/[,٬\s]/g,''));
 // same day each month; a month-end date stays on month end
 function addMonths(d,n){const[y,m,x]=d.split('-').map(Number),last=(y,m)=>new Date(y,m,0).getDate(),t=new Date(y,m-1+n,1),ty=t.getFullYear(),tm=t.getMonth()+1,day=x===last(y,m)?last(ty,tm):Math.min(x,last(ty,tm));return`${ty}-${String(tm).padStart(2,'0')}-${String(day).padStart(2,'0')}`}
+// payload for the "MF Reminders" shortcut: unpaid payments for the next 12 months, one entry per due date, alert 3 days before
+function remData(){
+ const now=today(),end=addMonths(now,12),p=n=>String(n).padStart(2,'0'),by={};
+ records().filter(x=>!x.paid&&x.date>=now&&x.date<=end).forEach(x=>(by[x.date]=by[x.date]||[]).push(x));
+ return{items:Object.keys(by).map(d=>{const a=by[d],[y,m,dd]=d.split('-').map(Number),t=new Date(y,m-1,dd-3),early=`${t.getFullYear()}-${p(t.getMonth()+1)}-${p(t.getDate())}`,txt=x=>`${x.group}: ${x.amount.toLocaleString('en-US')} ${x.currency}`;
+  return{t:day(d)+' · '+(a.length===1?txt(a[0]):a.length+' payments'),d:(early>now?early:d)+' 09:00',n:a.map(x=>txt(x)+(x.number?' #'+x.number:'')).join('\n')}})};
+}
+const remSig=()=>JSON.stringify(records().filter(x=>!x.paid).map(x=>[x.date,x.group,x.amount,x.currency]));
 const total=a=>a.reduce((s,x)=>s+x.a,0);
 const KIND={income:['Income','income','Net salary'],saving:['Savings','saving','Monthly savings']};
 function items(k){const l=profile?.[k+'Items'];if(validFixed(l))return l;const v=k==='income'?SALARY:SAVING;return v>0?[{n:KIND[k][2],a:v}]:[]}
@@ -68,7 +76,7 @@ const validFixed=a=>Array.isArray(a)&&a.every(x=>typeof x.n==='string'&&Number.i
 const $=id=>document.getElementById(id);
 const store={get(){try{return JSON.parse(localStorage.getItem(LS)||'{}')}catch(e){return{}}},put(v){try{localStorage.setItem(LS,JSON.stringify(v));return true}catch(e){return false}}};
 const saved=store.get();
-let edits=saved.edits||{},fixed=validFixed(saved.fixed)?saved.fixed:null,rate=saved.rate||14.7,tab='home',cat='',stack=[],db=null,cloud='Connecting…';
+let sentSig=saved.sentSig||'',edits=saved.edits||{},fixed=validFixed(saved.fixed)?saved.fixed:null,rate=saved.rate||14.7,tab='home',cat='',stack=[],db=null,cloud='Connecting…';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
 applyProfile(saved.profile);
@@ -103,6 +111,7 @@ function render(){
  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
  let h='';
  if(late.length)h+=row('late',late.length+' overdue payment'+(late.length>1?'s':''),'Unpaid and past the due date',money(sum(late)),'alert');
+ if(sentSig&&sentSig!==remSig())h+='<button class="row alert" data-rem><span class="m"><b>Update reminders</b><small>Payments changed since the last update</small></span><span class="v">›</span></button>';
  if(tab==='home'){
   h+=`<div class="grid">${tile('Income',money(SALARY),'income')}${tile('Fixed expenses',money(fixedTotal()),'fixed')}${tile('Savings',money(SAVING),'saving')}${tile('Commitments',money(extra),'list:all')}${tile('Paid this month',money(paid),'list:paid')}${tile('Still to pay',money(extra-paid),'list:unpaid')}</div>
   <div class="btns"><button class="btn pri" data-go="add:">＋ Add payment</button><button class="btn" data-go="fx:new">＋ Add fixed expense</button></div>
@@ -123,6 +132,7 @@ function render(){
   const cur=(c,p)=>money(sum(a.filter(x=>x.currency===c&&x.paid===p),x=>x.amount),c);
   h+=`<h2>This month by currency</h2><div class="box">${tap('Paid · EGP',cur('EGP',true),'list:paid:EGP')}${tap('Unpaid · EGP',cur('EGP',false),'list:unpaid:EGP')}${tap('Paid · QAR',cur('QAR',true),'list:paid:QAR')}${tap('Unpaid · QAR',cur('QAR',false),'list:unpaid:QAR')}</div>
   <h2>Exchange rate</h2><label>EGP for 1 QAR<input class="f" id="rate" type="number" inputmode="decimal" min="0.01" step="0.01" value="${rate}"></label>
+  <h2>Reminders</h2><div class="btns" style="margin-top:0"><button class="btn pri" data-rem>Update reminders</button></div><p class="note">Runs the “MF Reminders” shortcut. Alerts come 3 days before each due date.</p>
   <h2>Backup</h2><div class="btns" style="margin-top:0"><button class="btn" data-go="backup">Backup and restore</button></div><p class="note">${cloud}</p>`;
  }
  if(!records().length&&!profile)h='<h2>Welcome</h2><div class="box">Choose your data file (my-finance-data.json) to get started.<label>Data file<input class="f" type="file" data-file accept=".json,application/json,text/plain"></label></div>';
@@ -183,7 +193,7 @@ function sheet(){
 }
 
 let tm;function toast(m){$('toast').textContent=m;$('toast').hidden=false;clearTimeout(tm);tm=setTimeout(()=>$('toast').hidden=true,3500)}
-const persist=()=>store.put({edits,rate,fixed,profile});
+const persist=()=>store.put({edits,rate,fixed,profile,sentSig});
 function save(x){
  edits[x.id]=x;const local=persist();
  if(db)db.collection('edits').doc(x.id).set(x).catch(()=>toast('Could not sync. Saved on this device only.'));
@@ -214,6 +224,7 @@ document.addEventListener('click',e=>{
  else if(d.del){if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='Tap again to delete';return}save({...find(d.del),deleted:true});stack.pop();refresh();toast('Deleted')}
  else if(d.fxdel){if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='Tap again to delete';return}saveFixed(fixedList().filter((x,i)=>i!==+d.fxdel));stack.pop();refresh();toast('Deleted')}
  else if(d.itdel){if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='Tap again to delete';return}const[k,i]=d.itdel.split(':');saveItems(k,items(k).filter((x,n)=>n!==+i));stack.pop();refresh();toast('Deleted')}
+ else if('rem'in d){sentSig=remSig();persist();location.href='shortcuts://run-shortcut?name=MF%20Reminders&input=text&text='+encodeURIComponent(JSON.stringify(remData()));render()}
  else if('copy'in d){const o=$('out');const sel=()=>{o.select();toast('Text selected. Choose Copy.')};navigator.clipboard?navigator.clipboard.writeText(o.value).then(()=>toast('Backup copied'),sel):sel()}
  else if('savefile'in d){const u=URL.createObjectURL(new Blob([$('out').value],{type:'application/json'})),l=document.createElement('a');l.href=u;l.download='my-finance-backup-'+today()+'.json';l.click();setTimeout(()=>URL.revokeObjectURL(u),5000)}
  else if('restore'in d)restore($('in').value)
