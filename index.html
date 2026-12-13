@@ -58,6 +58,8 @@ const BASE=[],FIXED=[],FIXED_CONFIRMED='2026-12';
 let SALARY=0,SAVING=0,CATS=[],profile=null;
 function applyProfile(p){if(!p||!(p.salary>=0)||!(p.saving>=0)||!Array.isArray(p.cats)||!p.cats.every(c=>Array.isArray(c[2])))return;profile=p;SALARY=+p.salary;SAVING=+p.saving;CATS=p.cats.map(c=>[String(c[0]),esc(c[1]),c[2]]);if(validFixed(p.incomeItems))SALARY=total(p.incomeItems);if(validFixed(p.savingItems))SAVING=total(p.savingItems)}
 const num=v=>Number(String(v??'').replace(/[٠-٩]/g,d=>d.charCodeAt(0)-1632).replace(/[۰-۹]/g,d=>d.charCodeAt(0)-1776).replace(/٫/g,'.').replace(/[,٬\s]/g,''));
+// same day each month; a month-end date stays on month end
+function addMonths(d,n){const[y,m,x]=d.split('-').map(Number),last=(y,m)=>new Date(y,m,0).getDate(),t=new Date(y,m-1+n,1),ty=t.getFullYear(),tm=t.getMonth()+1,day=x===last(y,m)?last(ty,tm):Math.min(x,last(ty,tm));return`${ty}-${String(tm).padStart(2,'0')}-${String(day).padStart(2,'0')}`}
 const total=a=>a.reduce((s,x)=>s+x.a,0);
 const KIND={income:['Income','income','Net salary'],saving:['Savings','saving','Monthly savings']};
 function items(k){const l=profile?.[k+'Items'];if(validFixed(l))return l;const v=k==='income'?SALARY:SAVING;return v>0?[{n:KIND[k][2],a:v}]:[]}
@@ -171,7 +173,7 @@ function sheet(){
   const x=type==='edit'?all.find(y=>y.id===arg):null,g=x?x.group:arg,c=x?.currency||all.find(y=>y.group===g)?.currency||'EGP';t=x?'Edit item':'Add item';
   h=`<form id="form" data-id="${esc(x?.id||'')}" novalidate><label>Group<input class="f" name="group" list="groups" maxlength="80" value="${esc(g)}"></label><datalist id="groups">${[...new Set(all.map(y=>y.group))].map(n=>`<option value="${esc(n)}">`).join('')}</datalist>
   <label>Due date<input class="f" type="date" name="date" value="${esc(x?.date||(month===today().slice(0,7)?today():month+'-01'))}"></label><label>Amount<input class="f" type="text" inputmode="decimal" name="amount" value="${esc(x?.amount??'')}"></label>
-  <label>Currency<select class="f" name="currency"><option${c==='EGP'?' selected':''}>EGP</option><option${c==='QAR'?' selected':''}>QAR</option></select></label><label>Check / reference<input class="f" name="number" value="${esc(x?.number||'')}"></label>
+  ${x?'':'<label>Repeat for how many months?<input class="f" type="text" inputmode="numeric" name="months" value="1"></label><p class="note">1 adds a single payment. 12 adds one every month for a year.</p>'}<label>Currency<select class="f" name="currency"><option${c==='EGP'?' selected':''}>EGP</option><option${c==='QAR'?' selected':''}>QAR</option></select></label><label>Check / reference<input class="f" name="number" value="${esc(x?.number||'')}"></label>
   <label><input type="checkbox" name="paid"${x?.paid?' checked':''}> Paid</label><label>Payment date<input class="f" type="date" name="paymentDate" value="${esc(x?.paymentDate||'')}"></label><div class="btns"><button class="btn pri" type="submit">Save</button></div></form>`;
  }else if(type==='backup'){
   t='Backup and restore';
@@ -239,10 +241,13 @@ document.addEventListener('submit',e=>{
  const amount=num(f.get('amount')),group=String(f.get('group')).trim(),date=f.get('date');
  if(!group||!date||!(amount>0))return toast('Enter a group, due date and amount.');
  const id=e.target.dataset.id||'user-'+Date.now(),paid=f.get('paid')==='on';
- save({id,group,date,amount,currency:f.get('currency'),number:String(f.get('number')).trim(),paid,paymentDate:paid?f.get('paymentDate'):''});
+ const count=e.target.dataset.id?1:num(f.get('months'));
+ if(!Number.isInteger(count)||count<1||count>120)return toast('Months must be a number from 1 to 120.');
+ for(let i=0;i<count;i++){const done=paid&&i===0;save({id:count>1?id+'-'+i:id,group,date:addMonths(date,i),amount,currency:f.get('currency'),number:i?'':String(f.get('number')).trim(),paid:done,paymentDate:done?f.get('paymentDate'):''})}
  month=date.slice(0,7);if(e.target.dataset.id)stack.pop();else{stack=[];tab='pay'}
- refresh();if(!stack.length)document.querySelector(`#view [data-go="id:${id}"]`)?.scrollIntoView({block:'center'});
- toast('Saved in '+MON[month.slice(5)-1]+' '+month.slice(0,4));
+ refresh();if(!stack.length)document.querySelector(`#view [data-go="id:${count>1?id+'-0':id}"]`)?.scrollIntoView({block:'center'});
+ const my=d=>MON[d.slice(5,7)-1]+' '+d.slice(0,4);
+ toast(count>1?`Added ${count} payments, ${my(date)} to ${my(addMonths(date,count-1))}`:'Saved in '+my(date));
 });
 render();
 (async()=>{
