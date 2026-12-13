@@ -56,7 +56,10 @@ input[type=checkbox]{width:22px;height:22px;vertical-align:middle}
 <script>
 const BASE=[],FIXED=[],FIXED_CONFIRMED='2026-12';
 let SALARY=0,SAVING=0,CATS=[],profile=null;
-function applyProfile(p){if(!p||!(p.salary>=0)||!(p.saving>=0)||!Array.isArray(p.cats)||!p.cats.every(c=>Array.isArray(c[2])))return;profile=p;SALARY=+p.salary;SAVING=+p.saving;CATS=p.cats.map(c=>[String(c[0]),esc(c[1]),c[2]])}
+function applyProfile(p){if(!p||!(p.salary>=0)||!(p.saving>=0)||!Array.isArray(p.cats)||!p.cats.every(c=>Array.isArray(c[2])))return;profile=p;SALARY=+p.salary;SAVING=+p.saving;CATS=p.cats.map(c=>[String(c[0]),esc(c[1]),c[2]]);if(validFixed(p.incomeItems))SALARY=total(p.incomeItems);if(validFixed(p.savingItems))SAVING=total(p.savingItems)}
+const total=a=>a.reduce((s,x)=>s+x.a,0);
+const KIND={income:['Income','income','Net salary'],saving:['Savings','saving','Monthly savings']};
+function items(k){const l=profile?.[k+'Items'];if(validFixed(l))return l;const v=k==='income'?SALARY:SAVING;return v>0?[{n:KIND[k][2],a:v}]:[]}
 const LS='myFinancePhoneV1';
 const validFixed=a=>Array.isArray(a)&&a.every(x=>typeof x.n==='string'&&Number.isFinite(x.a)&&x.a>0);
 const $=id=>document.getElementById(id);
@@ -144,8 +147,14 @@ function sheet(){
   t=type==='part'?name+' · '+label:label+' · '+MON[month.slice(5)-1]+' '+month.slice(0,4);
   const total=type==='list'&&!name?money(sum(a)):money(sum(a,x=>x.amount),name==='EGP'||name==='QAR'?name:a[0]?.currency||'QAR');
   h=`<div class="box">${line('Items',a.length)}${line('Total',total)}</div>${list(a)}`;
- }else if(type==='income'){t='Income';h=`<div class="box">${line('Net salary',money(SALARY))}</div>`}
- else if(type==='saving'){t='Savings';h=`<div class="box">${line('Monthly savings',money(SAVING))}</div><p class="note">Reserved amount, separate from expenses.</p>`}
+ }else if(type==='income'||type==='saving'){
+  const[title,word]=KIND[type];t=title;
+  h=items(type).map((x,i)=>row('it:'+type+':'+i,x.n,'Monthly',money(x.a))).join('')+`<div class="box">${line('<b>Total</b>','<b>'+money(total(items(type)))+'</b>')}</div><div class="btns"><button class="btn pri" data-go="it:${type}:new">＋ Add ${word} item</button></div><p class="note">Changes here apply to every month.</p>`;
+ }else if(type==='it'){
+  const[k,i]=r,x=i==='new'?null:items(k)[i];if(i!=='new'&&!x){stack.pop();return sheet()}
+  t=(x?'Edit ':'Add ')+KIND[k][1]+' item';
+  h=`<form id="itform" data-k="${esc(k)}" data-i="${x?esc(i):''}" novalidate><label>Name<input class="f" name="n" maxlength="60" value="${esc(x?.n||'')}"></label><label>Monthly amount (QAR)<input class="f" type="number" inputmode="decimal" step="0.01" name="a" value="${esc(x?.a??'')}"></label><div class="btns"><button class="btn pri" type="submit">Save</button>${x?`<button class="btn danger" type="button" data-itdel="${esc(k+':'+i)}">Delete</button>`:''}</div></form>`;
+ }
  else if(type==='balance'){
   t='Projected balance';const x=sum(inMonth());
   h=`<div class="box">${tap('Income',money(SALARY),'income')}${tap('Fixed expenses',money(-fixedTotal()),'fixed')}${tap('Savings',money(-SAVING),'saving')}${tap('Commitments',money(-x),'list:all')}${line('<b>Balance</b>','<b>'+money(SALARY-fixedTotal()-SAVING-x)+'</b>')}</div>`;
@@ -182,6 +191,10 @@ function saveFixed(a){
  if(db)db.doc('settings/fixed').set({items:a}).catch(()=>toast('Could not sync. Saved on this device only.'));
  else if(!local)toast('Could not save on this device. Copy a backup from More.');
 }
+function saveItems(k,a){
+ const p={salary:0,saving:0,cats:[],...profile,[k+'Items']:a};p[k==='income'?'salary':'saving']=total(a);applyProfile(p);
+ if(!persist())toast('Could not save on this device. Save a backup file from More.');
+}
 const find=id=>({...records().find(x=>x.id===id)});
 const refresh=()=>{render();sheet()};
 document.addEventListener('click',e=>{
@@ -197,6 +210,7 @@ document.addEventListener('click',e=>{
  else if(d.unpay){save({...find(d.unpay),paid:false,paymentDate:''});refresh()}
  else if(d.del){if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='Tap again to delete';return}save({...find(d.del),deleted:true});stack.pop();refresh();toast('Deleted')}
  else if(d.fxdel){if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='Tap again to delete';return}saveFixed(fixedList().filter((x,i)=>i!==+d.fxdel));stack.pop();refresh();toast('Deleted')}
+ else if(d.itdel){if(!b.classList.contains('sure')){b.classList.add('sure');b.textContent='Tap again to delete';return}const[k,i]=d.itdel.split(':');saveItems(k,items(k).filter((x,n)=>n!==+i));stack.pop();refresh();toast('Deleted')}
  else if('copy'in d){const o=$('out');const sel=()=>{o.select();toast('Text selected. Choose Copy.')};navigator.clipboard?navigator.clipboard.writeText(o.value).then(()=>toast('Backup copied'),sel):sel()}
  else if('savefile'in d){const u=URL.createObjectURL(new Blob([$('out').value],{type:'application/json'})),l=document.createElement('a');l.href=u;l.download='my-finance-backup-'+today()+'.json';l.click();setTimeout(()=>URL.revokeObjectURL(u),5000)}
  else if('restore'in d)restore($('in').value)
@@ -209,6 +223,12 @@ document.addEventListener('change',e=>{
 });
 document.addEventListener('submit',e=>{
  e.preventDefault();const f=new FormData(e.target);
+ if(e.target.id==='itform'){
+  const n=String(f.get('n')).trim(),a=+f.get('a'),{k,i}=e.target.dataset;
+  if(!n||!(a>0))return toast('Enter a name and amount.');
+  const next=items(k).slice();if(i==='')next.push({n,a});else next[+i]={n,a};
+  saveItems(k,next);stack.pop();refresh();return toast('Saved');
+ }
  if(e.target.id==='fxform'){
   const n=String(f.get('n')).trim(),a=+f.get('a'),i=e.target.dataset.i;
   if(!n||!(a>0))return toast('Enter a name and amount.');
